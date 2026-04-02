@@ -230,6 +230,116 @@ Field notes:
 - `currency` is a nullable string
 - Gmail account email is `connectedAccount.email_address`
 
+## Dashboard
+
+### `GET /users/me/dashboard`
+
+Optional query param:
+
+- `days=30`
+
+Default behavior:
+
+- returns analytics for the last 30 days irrespective of calendar month boundaries
+
+Response:
+
+```json
+{
+  "period": {
+    "days": 30,
+    "startDate": "2026-03-04T00:00:00.000Z",
+    "endDate": "2026-04-02T12:00:00.000Z"
+  },
+  "summary": {
+    "transactionCount": 42,
+    "creditCount": 10,
+    "debitCount": 32,
+    "totalCreditAmount": 420000,
+    "totalDebitAmount": 265500.75,
+    "netFlow": 154499.25,
+    "averageCreditAmount": 42000,
+    "averageDebitAmount": 8296.9,
+    "activeDays": 18,
+    "latestBalance": 36963.88,
+    "latestBalanceDate": "2026-04-01T11:24:00.000Z"
+  },
+  "dailySeries": [
+    {
+      "date": "2026-04-01",
+      "transactionCount": 4,
+      "creditAmount": 50000,
+      "debitAmount": 1700,
+      "netFlow": 48300
+    }
+  ],
+  "topSpendingMerchants": [
+    {
+      "merchant": "Bills-YouTube",
+      "transactionCount": 3,
+      "totalAmount": 5100
+    }
+  ],
+  "topIncomeSources": [
+    {
+      "merchant": "Salary",
+      "transactionCount": 1,
+      "totalAmount": 200000
+    }
+  ],
+  "largestTransactions": [
+    {
+      "id": "cm...",
+      "transaction_type": "credit",
+      "merchant_or_sender": "Salary",
+      "amount": 200000,
+      "currency": "NGN",
+      "date": "2026-03-29T08:00:00.000Z",
+      "connectedAccount": {
+        "id": "cm...",
+        "email_address": "user@gmail.com"
+      }
+    }
+  ],
+  "accountBreakdown": [
+    {
+      "connectedAccountId": "cm...",
+      "email_address": "user@gmail.com",
+      "status": "CONNECTED",
+      "transactionCount": 42,
+      "creditAmount": 420000,
+      "debitAmount": 265500.75,
+      "netFlow": 154499.25,
+      "lastSyncAt": "2026-04-02T11:45:00.000Z",
+      "lastSyncError": null
+    }
+  ],
+  "insights": {
+    "summary": "Cash flow remained positive over the last 30 days, driven by a few large incoming credits while recurring digital bill payments made up most debits.",
+    "highlights": [
+      "Salary was the largest income source.",
+      "Bills-YouTube was the top spending merchant."
+    ],
+    "risks": [
+      "A high share of outgoing transactions is concentrated in a small set of merchants."
+    ],
+    "opportunities": [
+      "Review recurring digital subscriptions to reduce monthly spend."
+    ],
+    "generatedBy": "ai"
+  }
+}
+```
+
+Frontend usage:
+
+- call this endpoint on dashboard load
+- use `summary` for KPI cards
+- use `dailySeries` for charts
+- use `topSpendingMerchants`, `topIncomeSources`, and `largestTransactions` for leaderboard widgets
+- use `accountBreakdown` for account-level analytics
+- use `insights` for the AI summary panel
+
 ## Frontend Flow
 
 1. Register or login
@@ -280,6 +390,74 @@ type Transaction = {
   connectedAccount: {
     id: string;
     email_address: string;
+  };
+};
+
+type DashboardResponse = {
+  period: {
+    days: number;
+    startDate: string;
+    endDate: string;
+  };
+  summary: {
+    transactionCount: number;
+    creditCount: number;
+    debitCount: number;
+    totalCreditAmount: number;
+    totalDebitAmount: number;
+    netFlow: number;
+    averageCreditAmount: number;
+    averageDebitAmount: number;
+    activeDays: number;
+    latestBalance: number | null;
+    latestBalanceDate: string | null;
+  };
+  dailySeries: Array<{
+    date: string;
+    transactionCount: number;
+    creditAmount: number;
+    debitAmount: number;
+    netFlow: number;
+  }>;
+  topSpendingMerchants: Array<{
+    merchant: string;
+    transactionCount: number;
+    totalAmount: number;
+  }>;
+  topIncomeSources: Array<{
+    merchant: string;
+    transactionCount: number;
+    totalAmount: number;
+  }>;
+  largestTransactions: Array<{
+    id: string;
+    transaction_type: string;
+    merchant_or_sender: string;
+    amount: number;
+    currency: string | null;
+    date: string;
+    connectedAccount: {
+      id: string;
+      email_address: string;
+    };
+  }>;
+  accountBreakdown: Array<{
+    connectedAccountId: string;
+    email_address: string;
+    status: "CONNECTED" | "SYNCING" | "ERROR" | "REQUIRES_REAUTH";
+    transactionCount: number;
+    creditAmount: number;
+    debitAmount: number;
+    netFlow: number;
+    lastSyncAt: string | null;
+    lastSyncError: string | null;
+  }>;
+  insights: {
+    summary: string;
+    highlights: string[];
+    risks: string[];
+    opportunities: string[];
+    generatedBy: "ai" | "rule_based";
   };
 };
 ```

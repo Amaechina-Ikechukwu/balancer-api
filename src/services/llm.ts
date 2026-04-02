@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 
 import { env } from "../config/env";
+import { DashboardResponse, DashboardInsight } from "../types/dashboard";
 import { ParsedTransaction } from "../types/transaction";
 
 const SYSTEM_PROMPT = [
@@ -8,6 +9,15 @@ const SYSTEM_PROMPT = [
   "Return strictly valid JSON with exactly these keys:",
   "transaction_type, amount, currency, date, merchant_or_sender, account_number_masked, balance.",
   "Use null when a value is not present.",
+  "Do not wrap the JSON in markdown fences or commentary."
+].join(" ");
+
+const DASHBOARD_INSIGHT_SYSTEM_PROMPT = [
+  "You analyze 30-day personal finance dashboards.",
+  "Return strictly valid JSON with exactly these keys:",
+  "summary, highlights, risks, opportunities.",
+  "summary must be a short paragraph.",
+  "highlights, risks, and opportunities must each be arrays of short strings.",
   "Do not wrap the JSON in markdown fences or commentary."
 ].join(" ");
 
@@ -235,5 +245,113 @@ export async function parseTransactionEmail(
     return normalizeParsedTransaction(parsed, rawEmailText, options);
   } catch {
     return mockParseTransactionEmail(rawEmailText, options);
+  }
+}
+
+function buildRuleBasedDashboardInsight(dashboard: DashboardResponse): DashboardInsight {
+  const { summary, topSpendingMerchants, topIncomeSources } = dashboard;
+  const highlights: string[] = [];
+  const risks: string[] = [];
+  const opportunities: string[] = [];
+
+  if (summary.totalDebitAmount > summary.totalCreditAmount) {
+    risks.push("Outgoing money exceeded incoming money over the last 30 days.");
+  }
+
+  if (summary.latestBalance !== null && summary.latestBalance < 1000) {
+    risks.push("Latest detected balance is low and may need monitoring.");
+  }
+
+  if (topSpendingMerchants[0]) {
+    highlights.push(
+      `${topSpendingMerchants[0].merchant} was the top spending merchant at ${topSpendingMerchants[0].totalAmount.toFixed(2)}.`
+    );
+  }
+
+  if (topIncomeSources[0]) {
+    highlights.push(
+      `${topIncomeSources[0].merchant} was the top income source at ${topIncomeSources[0].totalAmount.toFixed(2)}.`
+    );
+  }
+
+  if (summary.averageDebitAmount > 0) {
+    opportunities.push(
+      `Average debit transaction size was ${summary.averageDebitAmount.toFixed(2)}; reviewing repeat spenders may reduce burn.`
+    );
+  }
+
+  return {
+    summary:
+      summary.transactionCount === 0
+        ? "No transaction activity was stored in the last 30 days."
+        : `You had ${summary.transactionCount} stored transactions in the last ${dashboard.period.days} days, with net flow of ${summary.netFlow.toFixed(2)}.`,
+    highlights,
+    risks,
+    opportunities,
+    generatedBy: "rule_based"
+  };
+}
+
+export async function generateDashboardInsights(
+  dashboard: DashboardResponse
+): Promise<DashboardInsight> {
+  if (!env.googleGenAiApiKey) {
+    return buildRuleBasedDashboardInsight(dashboard);
+  }
+
+  const client = new GoogleGenAI({ apiKey: env.googleGenAiApiKey });
+
+  try {
+    const response = await client.models.generateContent({
+      model: env.googleGenAiModel,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: JSON.stringify({
+                period: dashboard.period,
+                summary: dashboard.summary,
+                topSpendingMerchants: dashboard.topSpendingMerchants,
+                topIncomeSources: dashboard.topIncomeSources,
+                largestTransactions: dashboard.largestTransactions,
+                accountBreakdown: dashboard.accountBreakdown
+              })
+            }
+          ]
+        }
+      ],
+      config: {
+        systemInstruction: DASHBOARD_INSIGHT_SYSTEM_PROMPT,
+        responseMimeType: "application/json",
+        temperature: 0.2
+      }
+    });
+
+    const responseText = response.text?.trim();
+    if (!responseText) {
+      return buildRuleBasedDashboardInsight(dashboard);
+    }
+
+    const parsed = JSON.parse(sanitizeJsonText(responseText)) as Omit<
+      DashboardInsight,
+      "generatedBy"
+    >;
+
+    return {
+      summary: normalizeOptionalString(parsed.summary) ?? buildRuleBasedDashboardInsight(dashboard).summary,
+      highlights: Array.isArray(parsed.highlights)
+        ? parsed.highlights.map((value) => String(value)).filter(Boolean)
+        : [],
+      risks: Array.isArray(parsed.risks)
+        ? parsed.risks.map((value) => String(value)).filter(Boolean)
+        : [],
+      opportunities: Array.isArray(parsed.opportunities)
+        ? parsed.opportunities.map((value) => String(value)).filter(Boolean)
+        : [],
+      generatedBy: "ai"
+    };
+  } catch {
+    return buildRuleBasedDashboardInsight(dashboard);
   }
 }

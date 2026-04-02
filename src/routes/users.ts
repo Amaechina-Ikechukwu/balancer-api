@@ -3,6 +3,7 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import { requireAuth } from "../middleware/auth";
 import { resolveUserBankTarget } from "../services/bankTargets";
+import { getUserDashboard } from "../services/dashboard";
 import { decrypt } from "../utils/crypto";
 import { hashPassword, verifyPassword } from "../utils/password";
 import { createAccessToken } from "../utils/token";
@@ -402,6 +403,17 @@ router.get("/me/transactions", requireAuth, async (req, res, next) => {
         date_to: req.query.date_to ? String(req.query.date_to) : null
       }
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/me/dashboard", requireAuth, async (req, res, next) => {
+  try {
+    const days = parsePositiveInteger(req.query.days) ?? 30;
+    const dashboard = await getUserDashboard(req.authUser!.id, days);
+
+    return res.status(200).json(dashboard);
   } catch (error) {
     return next(error);
   }

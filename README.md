@@ -237,6 +237,23 @@ Send `Authorization: Bearer <token>` on every protected request.
     }
     ```
 
+- `GET /users/me/dashboard`
+  - Returns dashboard analytics for the last 30 days by default.
+  - Optional query:
+
+    ```text
+    ?days=30
+    ```
+
+  - Response includes:
+    - KPI summary totals
+    - daily cashflow series
+    - top spending merchants
+    - top income sources
+    - largest transactions
+    - account breakdown
+    - AI-generated insights
+
 ## Frontend Integration Notes
 
 - Base URL: `http://localhost:3000`
