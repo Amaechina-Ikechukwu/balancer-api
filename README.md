@@ -71,6 +71,25 @@ Users do not provide raw sender email addresses anymore. They choose bank names.
    npm run dev
    ```
 
+## Docker
+
+1. Copy `.env.example` to `.env` and fill in the required secrets.
+2. Keep your Google and app secrets in `.env`.
+3. Start the API and PostgreSQL with Docker Compose:
+
+   ```bash
+   docker compose up --build
+   ```
+
+4. The API will be available at `http://localhost:3000`.
+5. PostgreSQL will be available at `localhost:5432`.
+
+Notes:
+
+- `docker-compose.yml` overrides `DATABASE_URL` for the API container so it connects to the `postgres` service instead of `localhost`.
+- The container startup script runs `prisma migrate deploy` before launching the server.
+- For production, replace the default Postgres credentials in `docker-compose.yml` and use real secrets in `.env`.
+
 ## API Endpoints
 
 ### Public
