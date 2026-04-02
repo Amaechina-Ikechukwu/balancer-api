@@ -185,6 +185,16 @@ Response:
 
 ### `GET /users/me/transactions?limit=50`
 
+Supported query params:
+
+- `limit=50`
+- `month=3&year=2026`
+- `date_from=2026-03-01T00:00:00.000Z&date_to=2026-03-31T23:59:59.999Z`
+
+- You may use `month` and `year` together.
+- Or use `date_from` and/or `date_to`.
+- If both month/year and explicit dates are sent, explicit dates win for overlapping bounds.
+
 ```json
 {
   "transactions": [
@@ -202,7 +212,14 @@ Response:
         "email_address": "user@gmail.com"
       }
     }
-  ]
+  ],
+  "filters": {
+    "limit": 50,
+    "month": 3,
+    "year": 2026,
+    "date_from": null,
+    "date_to": null
+  }
 }
 ```
 

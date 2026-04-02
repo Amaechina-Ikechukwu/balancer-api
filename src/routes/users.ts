@@ -17,6 +17,68 @@ function validatePassword(password: string): boolean {
   return password.length >= 8;
 }
 
+function parsePositiveInteger(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error("Expected a positive integer.");
+  }
+
+  return parsed;
+}
+
+function parseDateInput(value: unknown, fieldName: string): Date | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`${fieldName} must be a valid ISO date string.`);
+  }
+
+  return parsed;
+}
+
+function buildTransactionDateFilter(query: Record<string, unknown>) {
+  const month = parsePositiveInteger(query.month);
+  const year = parsePositiveInteger(query.year);
+  const dateFrom = parseDateInput(query.date_from, "date_from");
+  const dateTo = parseDateInput(query.date_to, "date_to");
+
+  if ((month && !year) || (!month && year)) {
+    throw new Error("month and year must be provided together.");
+  }
+
+  if (month && (month < 1 || month > 12)) {
+    throw new Error("month must be between 1 and 12.");
+  }
+
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new Error("date_from must be before or equal to date_to.");
+  }
+
+  const dateFilter: { gte?: Date; lt?: Date; lte?: Date } = {};
+
+  if (month && year) {
+    dateFilter.gte = new Date(Date.UTC(year, month - 1, 1));
+    dateFilter.lt = new Date(Date.UTC(year, month, 1));
+  }
+
+  if (dateFrom) {
+    dateFilter.gte = dateFrom;
+  }
+
+  if (dateTo) {
+    dateFilter.lte = dateTo;
+  }
+
+  return Object.keys(dateFilter).length > 0 ? dateFilter : undefined;
+}
+
 function getRequestedBanks(body: Record<string, unknown>): string[] {
   const bankArray = Array.isArray(body.banks)
     ? body.banks
@@ -287,12 +349,14 @@ router.delete("/me/bank-targets/:bankTargetId", requireAuth, async (req, res, ne
 router.get("/me/transactions", requireAuth, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(Number(req.query.limit ?? 20), 1), 100);
+    const dateFilter = buildTransactionDateFilter(req.query as Record<string, unknown>);
 
     const transactions = await prisma.transaction.findMany({
       where: {
         connectedAccount: {
           userId: req.authUser!.id
-        }
+        },
+        ...(dateFilter ? { date: dateFilter } : {})
       },
       orderBy: { date: "desc" },
       take: limit,
@@ -329,7 +393,14 @@ router.get("/me/transactions", requireAuth, async (req, res, next) => {
           transaction.balance_auth_tag
         ),
         connectedAccount: transaction.connectedAccount
-      }))
+      })),
+      filters: {
+        limit,
+        month: req.query.month ? Number(req.query.month) : null,
+        year: req.query.year ? Number(req.query.year) : null,
+        date_from: req.query.date_from ? String(req.query.date_from) : null,
+        date_to: req.query.date_to ? String(req.query.date_to) : null
+      }
     });
   } catch (error) {
     return next(error);
