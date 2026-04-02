@@ -1,0 +1,339 @@
+import { Router } from "express";
+
+import { prisma } from "../lib/prisma";
+import { requireAuth } from "../middleware/auth";
+import { resolveUserBankTarget } from "../services/bankTargets";
+import { decrypt } from "../utils/crypto";
+import { hashPassword, verifyPassword } from "../utils/password";
+import { createAccessToken } from "../utils/token";
+
+const router = Router();
+
+function validateEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function validatePassword(password: string): boolean {
+  return password.length >= 8;
+}
+
+function getRequestedBanks(body: Record<string, unknown>): string[] {
+  const bankArray = Array.isArray(body.banks)
+    ? body.banks
+        .map((value) => String(value ?? "").trim())
+        .filter(Boolean)
+    : [];
+
+  if (bankArray.length > 0) {
+    return bankArray;
+  }
+
+  const singleBank = String(body.bank_name ?? body.bank_key ?? "").trim();
+  return singleBank ? [singleBank] : [];
+}
+
+router.post("/register", async (req, res, next) => {
+  try {
+    const email = String(req.body.email ?? "").trim().toLowerCase();
+    const password = String(req.body.password ?? "");
+
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: "A valid email is required." });
+    }
+
+    if (!validatePassword(password)) {
+      return res.status(400).json({ error: "Password must be at least 8 characters." });
+    }
+
+    const existingUser = await prisma.user.findUnique({ where: { email } });
+    if (existingUser) {
+      return res.status(409).json({ error: "User already exists." });
+    }
+
+    const passwordHash = await hashPassword(password);
+    const user = await prisma.user.create({
+      data: {
+        email,
+        password_hash: passwordHash
+      }
+    });
+
+    const token = createAccessToken({ id: user.id, email: user.email });
+
+    return res.status(201).json({
+      user: {
+        id: user.id,
+        email: user.email
+      },
+      token
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/login", async (req, res, next) => {
+  try {
+    const email = String(req.body.email ?? "").trim().toLowerCase();
+    const password = String(req.body.password ?? "");
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return res.status(401).json({ error: "Invalid email or password." });
+    }
+
+    const passwordMatches = await verifyPassword(password, user.password_hash);
+    if (!passwordMatches) {
+      return res.status(401).json({ error: "Invalid email or password." });
+    }
+
+    const token = createAccessToken({ id: user.id, email: user.email });
+
+    return res.status(200).json({
+      user: {
+        id: user.id,
+        email: user.email
+      },
+      token
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/me", requireAuth, async (req, res, next) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.authUser!.id },
+      select: {
+        id: true,
+        email: true,
+        _count: {
+          select: {
+            connectedAccounts: true,
+            bankTargets: true
+          }
+        }
+      }
+    });
+
+    if (!user) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    return res.status(200).json(user);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/me/connected-accounts", requireAuth, async (req, res, next) => {
+  try {
+    const connectedAccounts = await prisma.connectedAccount.findMany({
+      where: { userId: req.authUser!.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        email_address: true,
+        status: true,
+        lastSyncAt: true,
+        lastSyncError: true,
+        createdAt: true,
+        updatedAt: true
+      }
+    });
+
+    return res.status(200).json({ connectedAccounts });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete("/me/connected-accounts/:connectedAccountId", requireAuth, async (req, res, next) => {
+  try {
+    const connectedAccount = await prisma.connectedAccount.findFirst({
+      where: {
+        id: String(req.params.connectedAccountId ?? ""),
+        userId: req.authUser!.id
+      }
+    });
+
+    if (!connectedAccount) {
+      return res.status(404).json({ error: "Connected account not found." });
+    }
+
+    await prisma.connectedAccount.delete({
+      where: { id: connectedAccount.id }
+    });
+
+    return res.status(200).json({ message: "Connected account removed." });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/me/bank-targets", requireAuth, async (req, res, next) => {
+  try {
+    const bankTargets = await prisma.bankTarget.findMany({
+      where: { userId: req.authUser!.id },
+      orderBy: { createdAt: "desc" }
+    });
+
+    return res.status(200).json({ bankTargets });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/me/bank-targets", requireAuth, async (req, res, next) => {
+  try {
+    const requestedBanks = getRequestedBanks(req.body as Record<string, unknown>);
+    if (requestedBanks.length === 0) {
+      return res.status(400).json({
+        error: "Provide bank_name, bank_key, or a non-empty banks array."
+      });
+    }
+
+    const resolvedBanks = await Promise.all(
+      requestedBanks.map(async (bankInput) => ({
+        input: bankInput,
+        bank: await resolveUserBankTarget(req.authUser!.id, bankInput)
+      }))
+    );
+
+    const unsupportedBanks = resolvedBanks.filter((entry) => !entry.bank).map((entry) => entry.input);
+
+    if (unsupportedBanks.length > 0) {
+      return res.status(400).json({
+        error: "One or more banks could not be verified from Gmail.",
+        unsupportedBanks
+      });
+    }
+
+    const uniqueBanks = Array.from(
+      new Map(
+        resolvedBanks.map((entry) => {
+          const bank = entry.bank!;
+          return [bank.bankKey, bank];
+        })
+      ).values()
+    );
+
+    const existingTargets = await prisma.bankTarget.findMany({
+      where: {
+        userId: req.authUser!.id,
+        bank_key: {
+          in: uniqueBanks.map((bank) => bank.bankKey)
+        }
+      }
+    });
+
+    const existingKeys = new Set(existingTargets.map((target) => target.bank_key));
+    const banksToCreate = uniqueBanks.filter((bank) => !existingKeys.has(bank.bankKey));
+
+    if (banksToCreate.length > 0) {
+      await prisma.bankTarget.createMany({
+        data: banksToCreate.map((bank) => ({
+          userId: req.authUser!.id,
+          bank_key: bank.bankKey,
+          bank_name: bank.bankName
+        }))
+      });
+    }
+
+    const bankTargets = await prisma.bankTarget.findMany({
+      where: {
+        userId: req.authUser!.id,
+        bank_key: {
+          in: uniqueBanks.map((bank) => bank.bankKey)
+        }
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
+    return res.status(201).json({
+      bankTargets,
+      createdCount: banksToCreate.length,
+      skippedCount: uniqueBanks.length - banksToCreate.length
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete("/me/bank-targets/:bankTargetId", requireAuth, async (req, res, next) => {
+  try {
+    const bankTarget = await prisma.bankTarget.findFirst({
+      where: {
+        id: String(req.params.bankTargetId ?? ""),
+        userId: req.authUser!.id
+      }
+    });
+
+    if (!bankTarget) {
+      return res.status(404).json({ error: "Bank target not found." });
+    }
+
+    await prisma.bankTarget.delete({
+      where: { id: bankTarget.id }
+    });
+
+    return res.status(200).json({ message: "Bank target removed." });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/me/transactions", requireAuth, async (req, res, next) => {
+  try {
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 20), 1), 100);
+
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        connectedAccount: {
+          userId: req.authUser!.id
+        }
+      },
+      orderBy: { date: "desc" },
+      take: limit,
+      include: {
+        connectedAccount: {
+          select: {
+            id: true,
+            email_address: true
+          }
+        }
+      }
+    });
+
+    return res.status(200).json({
+      transactions: transactions.map((transaction) => ({
+        id: transaction.id,
+        source_message_id: transaction.source_message_id,
+        transaction_type: transaction.transaction_type,
+        currency: transaction.currency,
+        date: transaction.date,
+        amount: decrypt(
+          transaction.encrypted_amount,
+          transaction.amount_iv,
+          transaction.amount_auth_tag
+        ),
+        merchant_or_sender: decrypt(
+          transaction.encrypted_merchant,
+          transaction.merchant_iv,
+          transaction.merchant_auth_tag
+        ),
+        balance: decrypt(
+          transaction.encrypted_balance,
+          transaction.balance_iv,
+          transaction.balance_auth_tag
+        ),
+        connectedAccount: transaction.connectedAccount
+      }))
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+export default router;

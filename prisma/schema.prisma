@@ -1,0 +1,79 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ConnectedAccountStatus {
+  CONNECTED
+  SYNCING
+  ERROR
+  REQUIRES_REAUTH
+}
+
+model User {
+  id                 String             @id @default(cuid())
+  email              String             @unique
+  password_hash      String
+  connectedAccounts  ConnectedAccount[]
+  bankTargets        BankTarget[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
+
+model ConnectedAccount {
+  id                      String        @id @default(cuid())
+  userId                  String
+  email_address           String
+  encrypted_refresh_token String        @db.Text
+  iv                      String
+  auth_tag                String
+  status                  ConnectedAccountStatus @default(CONNECTED)
+  lastSyncAt              DateTime?
+  lastSyncError           String?       @db.Text
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+  user                    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions            Transaction[]
+
+  @@unique([userId, email_address])
+  @@index([userId])
+}
+
+model BankTarget {
+  id         String   @id @default(cuid())
+  userId     String
+  bank_key   String
+  bank_name  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bank_key])
+  @@index([userId])
+}
+
+model Transaction {
+  id                String           @id @default(cuid())
+  connectedAccountId String
+  source_message_id String           @unique
+  transaction_type  String
+  currency          String?
+  date              DateTime
+  encrypted_amount  String           @db.Text
+  amount_iv         String
+  amount_auth_tag   String
+  encrypted_merchant String          @db.Text
+  merchant_iv       String
+  merchant_auth_tag String
+  encrypted_balance String           @db.Text
+  balance_iv        String
+  balance_auth_tag  String
+  createdAt         DateTime         @default(now())
+  connectedAccount  ConnectedAccount @relation(fields: [connectedAccountId], references: [id], onDelete: Cascade)
+
+  @@index([connectedAccountId, date])
+}
