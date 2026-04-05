@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 
 import { env } from "../config/env";
 import { DashboardResponse, DashboardInsight } from "../types/dashboard";
+import { InsightEmailContent } from "../types/insight-email";
 import { ParsedTransaction } from "../types/transaction";
 
 const SYSTEM_PROMPT = [
@@ -20,6 +21,33 @@ const DASHBOARD_INSIGHT_SYSTEM_PROMPT = [
   "highlights, risks, and opportunities must each be arrays of short strings.",
   "Do not wrap the JSON in markdown fences or commentary."
 ].join(" ");
+
+const INSIGHT_EMAIL_SYSTEM_PROMPT = [
+  "You write short financial insight emails for users.",
+  "Return strictly valid JSON with exactly these keys:",
+  "subject, previewText, html, text.",
+  "Do not mention exact monetary amounts, balances, or precise transaction values anywhere.",
+  "Use qualitative phrasing such as higher spending, lower income, recurring outgoing activity, or stable inflow.",
+  "Keep the tone helpful, concise, and professional.",
+  "Use this product color system in the email HTML: Background #F4F7FC, Surface #FFFFFF, Muted surface #EEF3FB, Primary text #102048, Secondary text #6A7695, Borders #D8E1F0, Accent blue #4B7AFF, Deep navy #14316C, Soft blue #DDE8FF, Success green #27C498, Warning amber #F2A43D, Danger red #E35D6A.",
+  "Make the email feel premium, modern, trustworthy, and visually aligned to a financial dashboard product.",
+  "Do not wrap the JSON in markdown fences or commentary."
+].join(" ");
+
+const EMAIL_THEME = {
+  background: "#F4F7FC",
+  surface: "#FFFFFF",
+  mutedSurface: "#EEF3FB",
+  primaryText: "#102048",
+  secondaryText: "#6A7695",
+  border: "#D8E1F0",
+  accentBlue: "#4B7AFF",
+  deepNavy: "#14316C",
+  softBlue: "#DDE8FF",
+  success: "#27C498",
+  warning: "#F2A43D",
+  danger: "#E35D6A"
+} as const;
 
 interface ParseTransactionOptions {
   fallbackDate?: string;
@@ -353,5 +381,124 @@ export async function generateDashboardInsights(
     };
   } catch {
     return buildRuleBasedDashboardInsight(dashboard);
+  }
+}
+
+function buildRuleBasedInsightEmail(
+  dashboard: DashboardResponse,
+  periodType: "WEEKLY" | "MONTHLY"
+): InsightEmailContent {
+  const cadence = periodType === "WEEKLY" ? "weekly" : "monthly";
+  const topSpend = dashboard.topSpendingMerchants[0]?.merchant;
+  const topIncome = dashboard.topIncomeSources[0]?.merchant;
+
+  const highlights = [
+    dashboard.summary.netFlow >= 0
+      ? "your inflow stayed ahead of your outgoing activity"
+      : "your outgoing activity was heavier than your inflow",
+    topSpend ? `${topSpend} stood out among your outgoing merchants` : null,
+    topIncome ? `${topIncome} stood out among your incoming sources` : null
+  ].filter(Boolean) as string[];
+
+  const summarySentence =
+    dashboard.summary.transactionCount === 0
+      ? `There was no stored transaction activity in your ${cadence} review window.`
+      : `Here is your ${cadence} transaction insight: ${highlights.join(", ")}.`;
+
+  const bulletItems = highlights
+    .map(
+      (highlight) =>
+        `<li style="margin:0 0 10px;color:${EMAIL_THEME.primaryText};">${highlight}</li>`
+    )
+    .join("");
+  const statusBadge =
+    dashboard.summary.netFlow >= 0
+      ? `<span style="display:inline-block;padding:8px 12px;border-radius:999px;background:${EMAIL_THEME.softBlue};color:${EMAIL_THEME.deepNavy};font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">Healthy trend</span>`
+      : `<span style="display:inline-block;padding:8px 12px;border-radius:999px;background:#FDEBEC;color:${EMAIL_THEME.danger};font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">Watch outgoing activity</span>`;
+
+  return {
+    subject: `Your ${cadence} transaction insight`,
+    previewText: `Fresh ${cadence} transaction insight is ready.`,
+    html: [
+      `<div style="margin:0;padding:32px 16px;background:${EMAIL_THEME.background};font-family:Arial,sans-serif;color:${EMAIL_THEME.primaryText};">`,
+      `<div style="max-width:640px;margin:0 auto;background:${EMAIL_THEME.surface};border:1px solid ${EMAIL_THEME.border};border-radius:24px;overflow:hidden;box-shadow:0 18px 45px rgba(20,49,108,0.08);">`,
+      `<div style="padding:28px 28px 22px;background:linear-gradient(135deg, ${EMAIL_THEME.deepNavy} 0%, ${EMAIL_THEME.accentBlue} 100%);color:#FFFFFF;">`,
+      `<div style="font-size:12px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;opacity:0.9;">Balancer Insight</div>`,
+      `<h1 style="margin:12px 0 10px;font-size:28px;line-height:1.2;font-weight:700;">Your ${cadence} transaction insight</h1>`,
+      `<p style="margin:0;font-size:15px;line-height:1.7;color:rgba(255,255,255,0.88);">A concise trend summary from your recent transaction activity.</p>`,
+      `</div>`,
+      `<div style="padding:28px;">`,
+      `<div style="margin:0 0 18px;">${statusBadge}</div>`,
+      `<div style="padding:20px;border-radius:18px;background:${EMAIL_THEME.mutedSurface};border:1px solid ${EMAIL_THEME.border};">`,
+      `<p style="margin:0;font-size:16px;line-height:1.8;color:${EMAIL_THEME.primaryText};">${summarySentence}</p>`,
+      `</div>`,
+      bulletItems
+        ? `<div style="margin-top:22px;"><div style="margin-bottom:10px;font-size:13px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_THEME.secondaryText};">Key signals</div><ul style="padding-left:20px;margin:0;">${bulletItems}</ul></div>`
+        : "",
+      `<div style="margin-top:24px;padding:16px 18px;border-radius:16px;background:${EMAIL_THEME.softBlue};border:1px solid ${EMAIL_THEME.border};color:${EMAIL_THEME.deepNavy};font-size:14px;line-height:1.7;">This email is privacy-first and intentionally avoids exact transaction amounts, balances, or single-payment values.</div>`,
+      `<div style="margin-top:24px;font-size:13px;line-height:1.7;color:${EMAIL_THEME.secondaryText};">You are receiving this because insight emails are enabled for your Balancer account.</div>`,
+      `</div>`,
+      `</div>`,
+      `</div>`
+    ].join(""),
+    text: `${summarySentence} This summary intentionally avoids exact transaction amounts and focuses on trends.`,
+    generatedBy: "rule_based"
+  };
+}
+
+export async function generateInsightEmailContent(
+  dashboard: DashboardResponse,
+  periodType: "WEEKLY" | "MONTHLY"
+): Promise<InsightEmailContent> {
+  if (!env.googleGenAiApiKey) {
+    return buildRuleBasedInsightEmail(dashboard, periodType);
+  }
+
+  const client = new GoogleGenAI({ apiKey: env.googleGenAiApiKey });
+
+  try {
+    const response = await client.models.generateContent({
+      model: env.googleGenAiModel,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: JSON.stringify({
+                periodType,
+                period: dashboard.period,
+                summary: dashboard.summary,
+                topSpendingMerchants: dashboard.topSpendingMerchants,
+                topIncomeSources: dashboard.topIncomeSources,
+                insights: dashboard.insights
+              })
+            }
+          ]
+        }
+      ],
+      config: {
+        systemInstruction: INSIGHT_EMAIL_SYSTEM_PROMPT,
+        responseMimeType: "application/json",
+        temperature: 0.3
+      }
+    });
+
+    const responseText = response.text?.trim();
+    if (!responseText) {
+      return buildRuleBasedInsightEmail(dashboard, periodType);
+    }
+
+    const parsed = JSON.parse(sanitizeJsonText(responseText)) as Partial<InsightEmailContent>;
+    const fallback = buildRuleBasedInsightEmail(dashboard, periodType);
+
+    return {
+      subject: normalizeOptionalString(parsed.subject) ?? fallback.subject,
+      previewText: normalizeOptionalString(parsed.previewText) ?? fallback.previewText,
+      html: normalizeOptionalString(parsed.html) ?? fallback.html,
+      text: normalizeOptionalString(parsed.text) ?? fallback.text,
+      generatedBy: "ai"
+    };
+  } catch {
+    return buildRuleBasedInsightEmail(dashboard, periodType);
   }
 }

@@ -96,13 +96,12 @@ function isDebit(transactionType: string): boolean {
   return transactionType.toLowerCase() === "debit";
 }
 
-export async function getUserDashboard(userId: string, days = 30): Promise<DashboardResponse> {
-  const safeDays = Math.min(Math.max(days, 1), 90);
-  const endDate = new Date();
-  const startDate = new Date(endDate);
-  startDate.setUTCDate(endDate.getUTCDate() - (safeDays - 1));
-  startDate.setUTCHours(0, 0, 0, 0);
-
+async function buildDashboardForPeriod(
+  userId: string,
+  startDate: Date,
+  endDate: Date,
+  days: number
+): Promise<DashboardResponse> {
   const transactions = (await prisma.transaction.findMany({
     where: {
       connectedAccount: {
@@ -146,7 +145,7 @@ export async function getUserDashboard(userId: string, days = 30): Promise<Dashb
     (transaction) => transaction.balance !== null
   );
 
-  const dayKeys = enumerateDateKeys(startDate, safeDays);
+  const dayKeys = enumerateDateKeys(startDate, days);
   const dayMap = new Map(
     dayKeys.map((date) => [
       date,
@@ -223,7 +222,7 @@ export async function getUserDashboard(userId: string, days = 30): Promise<Dashb
 
   const response: DashboardResponse = {
     period: {
-      days: safeDays,
+      days,
       startDate: startDate.toISOString(),
       endDate: endDate.toISOString()
     },
@@ -281,4 +280,28 @@ export async function getUserDashboard(userId: string, days = 30): Promise<Dashb
   response.insights = await generateDashboardInsights(response);
 
   return response;
+}
+
+export async function getUserDashboard(userId: string, days = 30): Promise<DashboardResponse> {
+  const safeDays = Math.min(Math.max(days, 1), 90);
+  const endDate = new Date();
+  const startDate = new Date(endDate);
+  startDate.setUTCDate(endDate.getUTCDate() - (safeDays - 1));
+  startDate.setUTCHours(0, 0, 0, 0);
+
+  return buildDashboardForPeriod(userId, startDate, endDate, safeDays);
+}
+
+export async function getUserDashboardForRange(
+  userId: string,
+  startDate: Date,
+  endDate: Date
+): Promise<DashboardResponse> {
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const derivedDays = Math.max(
+    1,
+    Math.round((endDate.getTime() - startDate.getTime()) / msPerDay) + 1
+  );
+
+  return buildDashboardForPeriod(userId, startDate, endDate, derivedDays);
 }

@@ -14,12 +14,24 @@ enum ConnectedAccountStatus {
   REQUIRES_REAUTH
 }
 
+enum InsightEmailPeriod {
+  WEEKLY
+  MONTHLY
+}
+
+enum InsightEmailStatus {
+  SENT
+  FAILED
+  SKIPPED
+}
+
 model User {
   id                 String             @id @default(cuid())
   email              String             @unique
   password_hash      String
   connectedAccounts  ConnectedAccount[]
   bankTargets        BankTarget[]
+  insightEmailLogs   InsightEmailLog[]
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 }
@@ -76,4 +88,21 @@ model Transaction {
   connectedAccount  ConnectedAccount @relation(fields: [connectedAccountId], references: [id], onDelete: Cascade)
 
   @@index([connectedAccountId, date])
+}
+
+model InsightEmailLog {
+  id              String             @id @default(cuid())
+  userId          String
+  periodType      InsightEmailPeriod
+  periodStart     DateTime
+  periodEnd       DateTime
+  recipient_email String
+  subject         String
+  status          InsightEmailStatus
+  errorMessage    String?            @db.Text
+  sentAt          DateTime           @default(now())
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodType, periodStart, periodEnd])
+  @@index([userId, periodType, sentAt])
 }

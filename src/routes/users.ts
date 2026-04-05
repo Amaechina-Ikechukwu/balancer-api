@@ -4,6 +4,8 @@ import { prisma } from "../lib/prisma";
 import { requireAuth } from "../middleware/auth";
 import { resolveUserBankTarget } from "../services/bankTargets";
 import { getUserDashboard } from "../services/dashboard";
+import { sendRegistrationWelcomeEmail } from "../services/email";
+import { sendUserInsightEmail } from "../services/insightEmail";
 import { decrypt } from "../utils/crypto";
 import { hashPassword, verifyPassword } from "../utils/password";
 import { createAccessToken } from "../utils/token";
@@ -122,6 +124,13 @@ router.post("/register", async (req, res, next) => {
     });
 
     const token = createAccessToken({ id: user.id, email: user.email });
+
+    sendRegistrationWelcomeEmail({
+      address: user.email,
+      name: user.email
+    }).catch((error) => {
+      console.warn(`Welcome email failed for user ${user.id}:`, error);
+    });
 
     return res.status(201).json({
       user: {
@@ -414,6 +423,22 @@ router.get("/me/dashboard", requireAuth, async (req, res, next) => {
     const dashboard = await getUserDashboard(req.authUser!.id, days);
 
     return res.status(200).json(dashboard);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/me/insight-emails/send", requireAuth, async (req, res, next) => {
+  try {
+    const period = String(req.body.period ?? "").trim().toUpperCase();
+    if (period !== "WEEKLY" && period !== "MONTHLY") {
+      return res.status(400).json({
+        error: "period must be WEEKLY or MONTHLY."
+      });
+    }
+
+    const result = await sendUserInsightEmail(req.authUser!.id, period);
+    return res.status(200).json(result);
   } catch (error) {
     return next(error);
   }

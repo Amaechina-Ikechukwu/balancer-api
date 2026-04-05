@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma";
 import { env } from "../config/env";
 import { requireAuth } from "../middleware/auth";
 import { createGoogleOAuthClient } from "../lib/google";
+import { sendGmailConnectedEmail } from "../services/email";
 import { encrypt } from "../utils/crypto";
 import { createOAuthState, verifyOAuthState } from "../utils/oauthState";
 
@@ -103,6 +104,23 @@ router.get("/google/callback", async (req, res, next) => {
         status: "CONNECTED"
       }
     });
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true }
+    });
+
+    if (user?.email) {
+      sendGmailConnectedEmail(
+        {
+          address: user.email,
+          name: user.email
+        },
+        emailAddress
+      ).catch((error) => {
+        console.warn(`Gmail connected email failed for user ${userId}:`, error);
+      });
+    }
 
     if (env.frontendOAuthSuccessUrl) {
       return res.redirect(

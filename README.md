@@ -115,6 +115,7 @@ Notes:
       "token": "base64url.signature"
     }
     ```
+  - Sends a welcome email when email delivery is configured.
 
 - `POST /users/login`
   - Body:
@@ -128,6 +129,7 @@ Notes:
 
 - `GET /auth/google/callback`
   - Google redirect target. Exchanges the auth code, encrypts the refresh token, and stores the connected Gmail account.
+  - Sends a Gmail-connected confirmation email when email delivery is configured.
 
 ### Protected
 
@@ -253,6 +255,26 @@ Send `Authorization: Bearer <token>` on every protected request.
     - largest transactions
     - account breakdown
     - AI-generated insights
+
+- `POST /users/me/insight-emails/send`
+  - Manually sends an insight-only email for testing.
+  - Body:
+
+    ```json
+    {
+      "period": "WEEKLY"
+    }
+    ```
+
+    or
+
+    ```json
+    {
+      "period": "MONTHLY"
+    }
+    ```
+
+  - These emails intentionally avoid exact monetary amounts.
 
 ## Frontend Integration Notes
 

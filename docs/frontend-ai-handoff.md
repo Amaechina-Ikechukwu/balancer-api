@@ -17,6 +17,11 @@ Use this backend contract exactly as implemented today.
    - `FRONTEND_OAUTH_SUCCESS_URL?status=success&email=user@gmail.com`
    - or `FRONTEND_OAUTH_ERROR_URL?status=error&message=...`
 
+Automatic emails:
+
+- A welcome email is sent after successful registration
+- A confirmation email is sent after Gmail is connected
+
 ## Supported Banks
 
 ### `GET /banks`
@@ -339,6 +344,54 @@ Frontend usage:
 - use `topSpendingMerchants`, `topIncomeSources`, and `largestTransactions` for leaderboard widgets
 - use `accountBreakdown` for account-level analytics
 - use `insights` for the AI summary panel
+
+## Insight Emails
+
+The backend can send AI-generated transaction insight emails on a schedule.
+
+- Weekly cadence: controlled by `WEEKLY_INSIGHT_CRON`
+- Monthly cadence: controlled by `MONTHLY_INSIGHT_CRON`
+- Scheduler is enabled only when `ENABLE_INSIGHT_EMAILS=true`
+
+Important:
+
+- These emails are insight-only
+- They must not include exact monetary amounts
+- They are generated from stored transaction trends
+
+### `POST /users/me/insight-emails/send`
+
+Manual trigger for testing:
+
+```json
+{
+  "period": "WEEKLY"
+}
+```
+
+or
+
+```json
+{
+  "period": "MONTHLY"
+}
+```
+
+Response:
+
+```json
+{
+  "status": "SENT",
+  "message": "Insight email sent successfully.",
+  "generatedBy": "ai"
+}
+```
+
+Possible statuses:
+
+- `SENT`
+- `SKIPPED`
+- `FAILED`
 
 ## Frontend Flow
 
