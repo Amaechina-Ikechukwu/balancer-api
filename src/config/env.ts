@@ -73,6 +73,11 @@ export const env = {
   googleClientId: getRequiredEnv("GOOGLE_CLIENT_ID"),
   googleClientSecret: getRequiredEnv("GOOGLE_CLIENT_SECRET"),
   googleRedirectUri: getRequiredEnv("GOOGLE_OAUTH_REDIRECT_URI"),
+  googleRedirectUriProd: process.env.GOOGLE_REDIRECT_URI,
+  webOauthSuccessUrl: process.env.WEB_OAUTH_SUCCESS_URL,
+  webOauthErrorUrl: process.env.WEB_OAUTH_ERROR_URL,
+  appOauthSuccessUrl: process.env.APP_OAUTH_SUCCESS_URL,
+  appOauthErrorUrl: process.env.APP_OAUTH_ERROR_URL,
   googleOAuthStateSecret: getRequiredEnv("GOOGLE_OAUTH_STATE_SECRET"),
   googleGenAiApiKey: process.env.GOOGLE_GENAI_API_KEY,
   googleGenAiModel: process.env.GOOGLE_GENAI_MODEL ?? "gemini-2.5-flash"

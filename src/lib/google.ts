@@ -6,6 +6,6 @@ export function createGoogleOAuthClient() {
   return new google.auth.OAuth2(
     env.googleClientId,
     env.googleClientSecret,
-    env.googleRedirectUri
+    env.googleRedirectUriProd ?? env.googleRedirectUri
   );
 }

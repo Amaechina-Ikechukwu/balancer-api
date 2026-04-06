@@ -130,6 +130,7 @@ Notes:
 - `GET /auth/google/callback`
   - Google redirect target. Exchanges the auth code, encrypts the refresh token, and stores the connected Gmail account.
   - Sends a Gmail-connected confirmation email when email delivery is configured.
+  - Redirects to configured web or app success/error URLs after completion.
 
 ### Protected
 
@@ -164,6 +165,15 @@ Send `Authorization: Bearer <token>` on every protected request.
 
 - `POST /auth/google/url`
   - Returns a Google OAuth URL with `gmail.readonly` and `access_type=offline`.
+  - Body:
+
+    ```json
+    {
+      "platform": "web"
+    }
+    ```
+
+  - Use `platform: "app"` for native deep-link redirect.
   - Response:
 
     ```json

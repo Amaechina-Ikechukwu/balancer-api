@@ -24,6 +24,12 @@ function buildRedirectUrl(baseUrl: string, params: Record<string, string>): stri
 router.post("/google/url", requireAuth, async (req, res, next) => {
   try {
     const userId = req.authUser!.id;
+    const platform = String(req.body.platform ?? "web").toLowerCase();
+    const returnTo = typeof req.body.returnTo === "string" ? req.body.returnTo : undefined;
+
+    if (platform !== "web" && platform !== "app") {
+      return res.status(400).json({ error: "platform must be web or app." });
+    }
 
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
@@ -35,7 +41,7 @@ router.post("/google/url", requireAuth, async (req, res, next) => {
       access_type: "offline",
       prompt: "consent",
       scope: ["https://www.googleapis.com/auth/gmail.readonly"],
-      state: createOAuthState(userId)
+      state: createOAuthState(userId, { platform: platform as "web" | "app", returnTo })
     });
 
     return res.status(200).json({ url });
@@ -44,7 +50,22 @@ router.post("/google/url", requireAuth, async (req, res, next) => {
   }
 });
 
+function resolveRedirectTargets(platform: "web" | "app") {
+  if (platform === "app") {
+    return {
+      successUrl: env.appOauthSuccessUrl,
+      errorUrl: env.appOauthErrorUrl
+    };
+  }
+
+  return {
+    successUrl: env.webOauthSuccessUrl,
+    errorUrl: env.webOauthErrorUrl
+  };
+}
+
 router.get("/google/callback", async (req, res, next) => {
+  let platform: "web" | "app" = "web";
   try {
     const code = String(req.query.code ?? "");
     const state = String(req.query.state ?? "");
@@ -53,7 +74,9 @@ router.get("/google/callback", async (req, res, next) => {
       return res.status(400).json({ error: "Google callback requires code and state." });
     }
 
-    const { userId } = verifyOAuthState(state);
+    const verifiedState = verifyOAuthState(state);
+    platform = verifiedState.platform ?? "web";
+    const { userId } = verifiedState;
     const oauthClient = createGoogleOAuthClient();
     const tokenResponse = await oauthClient.getToken(code);
     const refreshToken = tokenResponse.tokens.refresh_token;
@@ -122,9 +145,10 @@ router.get("/google/callback", async (req, res, next) => {
       });
     }
 
-    if (env.frontendOAuthSuccessUrl) {
+    const { successUrl } = resolveRedirectTargets(platform);
+    if (successUrl) {
       return res.redirect(
-        buildRedirectUrl(env.frontendOAuthSuccessUrl, {
+        buildRedirectUrl(successUrl, {
           status: "success",
           email: emailAddress
         })
@@ -136,12 +160,13 @@ router.get("/google/callback", async (req, res, next) => {
       emailAddress
     });
   } catch (error) {
-    if (env.frontendOAuthErrorUrl) {
+    const { errorUrl } = resolveRedirectTargets(platform);
+    if (errorUrl) {
       const message =
         error instanceof Error ? error.message : "Google account connection failed.";
 
       return res.redirect(
-        buildRedirectUrl(env.frontendOAuthErrorUrl, {
+        buildRedirectUrl(errorUrl, {
           status: "error",
           message
         })

@@ -6,6 +6,8 @@ const MAX_STATE_AGE_MS = 10 * 60 * 1000;
 
 interface OAuthStatePayload {
   userId: string;
+  platform?: "web" | "app";
+  returnTo?: string;
   iat: number;
 }
 
@@ -16,9 +18,17 @@ function sign(value: string): string {
     .digest("base64url");
 }
 
-export function createOAuthState(userId: string): string {
+export function createOAuthState(
+  userId: string,
+  options: {
+    platform?: "web" | "app";
+    returnTo?: string;
+  } = {}
+): string {
   const payload: OAuthStatePayload = {
     userId,
+    platform: options.platform,
+    returnTo: options.returnTo,
     iat: Date.now()
   };
 

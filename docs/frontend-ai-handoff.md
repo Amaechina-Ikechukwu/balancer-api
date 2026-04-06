@@ -11,11 +11,25 @@ Use this backend contract exactly as implemented today.
 ## OAuth Flow
 
 1. Call `POST /auth/google/url`
+   - Body:
+
+     ```json
+     {
+       "platform": "web"
+     }
+     ```
+
+   - Use `platform: "app"` for native apps.
 2. Redirect the browser to the returned `url`
 3. Google returns to backend callback
 4. Backend redirects to:
-   - `FRONTEND_OAUTH_SUCCESS_URL?status=success&email=user@gmail.com`
-   - or `FRONTEND_OAUTH_ERROR_URL?status=error&message=...`
+   - `WEB_OAUTH_SUCCESS_URL?status=success&email=user@gmail.com`
+   - or `WEB_OAUTH_ERROR_URL?status=error&message=...`
+
+For native apps, backend redirects to:
+
+- `APP_OAUTH_SUCCESS_URL?status=success&email=user@gmail.com`
+- `APP_OAUTH_ERROR_URL?status=error&message=...`
 
 Automatic emails:
 
